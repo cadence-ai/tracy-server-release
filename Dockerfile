@@ -9,11 +9,14 @@ RUN apt-get update && apt-get install -y \
 
 COPY config/              ./config/
 COPY ignore/              ./ignore/
-COPY TracyServer          ./TracyServer
-COPY TracyServer.sha256   ./TracyServer.sha256
 COPY .sql                 ./.sql
 COPY static/              ./static/
 COPY exe/                 ./exe/
+
+# Sélection du binaire selon l'architecture cible (injectée par buildx)
+ARG TARGETARCH
+COPY TracyServer-${TARGETARCH}          ./TracyServer
+COPY TracyServer-${TARGETARCH}.sha256   ./TracyServer.sha256
 
 RUN chmod +x ./TracyServer
 

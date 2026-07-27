@@ -246,7 +246,3 @@ Run a structured extraction using an extractor agent.
 To back up your data, snapshot these Docker volumes.
 
 ---
-
-## Learn More
-
-For more information, visit the [Tracy AI Platform](https://app.tracy-ai.com/)

@@ -1,33 +1,43 @@
-# Génération du token
-$rng   = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-$bytes = New-Object byte[] 32
-$rng.GetBytes($bytes)
-$token = [System.Convert]::ToBase64String($bytes)
+param(
+    [string]$Version = "1.0.3",
+    [string]$Registry = "docker-registry.vertech.eu",
+    [string]$ImageName = "tracy/tracy"
+)
 
-$configPath = "config\config.json"
+$ErrorActionPreference = "Stop"
+$FullImage = "$Registry/$ImageName"
 
-# Charger le JSON existant (s'il existe), sinon créer un objet vide
-if (Test-Path $configPath) {
-    $json   = Get-Content $configPath -Raw | ConvertFrom-Json
-} else {
-    $json   = [pscustomobject]@{}
+Write-Host "=== Build & push cross-plateforme : $FullImage`:$Version ===" -ForegroundColor Cyan
+
+# Verification pre-build : les binaires doivent exister dans le contexte
+foreach ($arch in @("amd64", "arm64")) {
+    if (-not (Test-Path "TracyServer-$arch")) {
+        throw "Binaire manquant : TracyServer-$arch (lance build.ps1 -Arch $arch d'abord)"
+    }
+    if (-not (Test-Path "TracyServer-$arch.sha256")) {
+        throw "Hash manquant : TracyServer-$arch.sha256 (lance build.ps1 -Arch $arch d'abord)"
+    }
 }
 
-# Mettre à jour uniquement la propriété token
-if ($json.PSObject.Properties.Name -notcontains 'token') {
-    # ajoute la propriété si elle n'existe pas
-    $json | Add-Member -NotePropertyName 'token' -NotePropertyValue $token
+docker login $Registry
+if ($LASTEXITCODE -ne 0) { throw "Echec du login sur $Registry" }
+
+docker buildx inspect multiarch *> $null
+if ($LASTEXITCODE -ne 0) {
+    docker buildx create --name multiarch --driver docker-container --use
 } else {
-    # met simplement à jour la valeur
-    $json.token = $token
+    docker buildx use multiarch
 }
 
-# Réécriture complète du JSON en conservant admin_token et le reste
-$json | ConvertTo-Json -Depth 10 | Set-Content $configPath
+docker buildx build `
+    --platform linux/amd64,linux/arm64 `
+    -t "$FullImage`:$Version" `
+    --push `
+    .
 
-Write-Host "Token généré : $token"
+if ($LASTEXITCODE -ne 0) { throw "Echec du build multi-arch" }
 
-docker compose down
-docker compose build --no-cache tracy
-docker compose up -d
-docker logs tracy --follow
+Write-Host "`n=== Verification du manifest ===" -ForegroundColor Cyan
+docker buildx imagetools inspect "$FullImage`:$Version"
+
+Write-Host "`nTermine : $FullImage`:$Version pousse pour amd64 + arm64." -ForegroundColor Green
